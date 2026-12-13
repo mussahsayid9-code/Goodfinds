@@ -20,8 +20,8 @@
   width: min(100%, 520px);
   grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: 15px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  border-radius: 18px;
   background: #fffefa;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.1);
 }
@@ -297,7 +297,7 @@ sr.googleLogo {
   }
 
   .loginCard {
-    border-radius: 10px;
+    border-radius: 14px;
   }
 
   .loginFormPanel {

@@ -633,46 +633,48 @@
   }
 
   .sidebar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
     width: 100%;
-    padding: 20px 15px;
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+    background: #fffefa;
   }
 
-  .brand {
-    padding-bottom: 18px;
-  }
-
+  .brand,
   .sidebarProfile {
-    padding: 17px 5px;
-  }
-
-  .navigation {
-    padding-top: 18px;
-  }
-
-  .navigation > .navHeading {
-    margin-bottom: 10px;
-  }
-
-  .navItem {
-    width: auto;
-    flex-shrink: 0;
-    margin: 0;
-    padding: 11px 13px;
+    display: none;
   }
 
   .navigation {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    min-width: 0;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 5px;
+    padding: 0;
+    overflow-x: auto;
+  }
+
+  .navItem {
+    width: auto;
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 9px 10px;
+    gap: 7px;
+    white-space: nowrap;
   }
 
   .navigation .navHeading {
-    flex-basis: 100%;
+    display: none;
   }
 
   .sidebarBottom {
-    padding-top: 15px;
-    margin-top: 15px;
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 
   .sidebarBottom button {

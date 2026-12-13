@@ -59,7 +59,7 @@ export default function Header({ isAuthenticated, userName = "" }: HeaderProps) 
           <div className="header-actions">
             <button
               type="button"
-              className="header-icon-button"
+              className="header-icon-button header-search-button"
               onClick={() => setShowSearch((isVisible) => !isVisible)}
               aria-label={showSearch ? "Close product search" : "Search products"}
               aria-expanded={showSearch}
