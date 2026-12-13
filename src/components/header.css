@@ -362,7 +362,7 @@
     grid-column: 1 / -1;
     grid-row: 2;
     width: auto;
-    justify-content: center;
+    justify-content: flex-start;
     gap: clamp(24px, 10vw, 52px);
     margin-top: 10px;
     padding: 10px 0 12px;

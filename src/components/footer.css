@@ -149,25 +149,29 @@
 
 @media (max-width: 480px) {
   .site-footer {
-    padding: 38px 20px 18px;
+    padding: 36px 18px 20px;
   }
 
   .footer-container {
-    grid-template-columns: 1fr 1fr;
-    gap: 28px 17px;
-  }
-
-  .footer-brand {
-    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    padding-bottom: 24px;
   }
 
   .footer-note {
-    grid-column: 1 / -1;
+    width: 100%;
+    min-height: 0;
+    padding: 18px 55px 18px 18px;
   }
 
   .footer-bottom {
     align-items: flex-start;
     flex-direction: column;
     gap: 6px;
+  }
+
+  .footer-bottom p,
+  .footer-bottom span {
+    line-height: 1.5;
   }
 }
