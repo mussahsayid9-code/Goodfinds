@@ -29,7 +29,13 @@ export default function Header({ isAuthenticated, userName = "" }: HeaderProps) 
         <div className="header-container">
           <Link href="/" className="header-logo" aria-label="Goodfinds home">
             <span className="header-logo-mark" aria-hidden="true">
-              <i className="bi bi-sparkle" />
+              <img
+                className="header-logo-favicon"
+                src="/favicon.ico"
+                width={25}
+                height={25}
+                alt=""
+              />
             </span>
             <span className="header-logo-copy">
               <strong>Goodfinds</strong>

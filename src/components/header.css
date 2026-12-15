@@ -40,8 +40,13 @@
   place-items: center;
   border-radius: 50%;
   background: #e8f6f5;
-  color: #000;
-  font-size: 18px;
+}
+
+.header-logo-favicon {
+  display: block;
+  width: 25px;
+  height: 25px;
+  object-fit: contain;
 }
 
 .header-logo-copy {
