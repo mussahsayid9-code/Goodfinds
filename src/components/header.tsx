@@ -32,8 +32,6 @@ export default function Header({ isAuthenticated, userName = "" }: HeaderProps) 
               <img
                 className="header-logo-favicon"
                 src="/favicon.ico"
-                width={25}
-                height={25}
                 alt=""
               />
             </span>
