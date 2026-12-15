@@ -56,11 +56,7 @@ export default function SignupPage() {
         return;
       }
 
-      setMessage(
-        "You can now try signing in. If this email is already registered, use your existing account."
-      );
-      form.reset();
-      setFullName("");
+      window.location.assign("/login");
     } catch {
       setMessage("Unable to connect to the server. Please try again.");
     } finally {
