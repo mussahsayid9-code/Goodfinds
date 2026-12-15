@@ -107,7 +107,7 @@ export default function CartDrawer({ onClose }: { onClose: () => void }) {
               Continue shopping
             </button>
           </div>
-        ) : cartLoading ? (
+        ) : cartLoading && lines.length === 0 ? (
           <div className="cart-empty" role="status">
             <h3>Loading your cart…</h3>
           </div>

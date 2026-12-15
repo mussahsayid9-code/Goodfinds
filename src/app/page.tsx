@@ -14,7 +14,6 @@ const categories = ["All finds", ...new Set(products.map((product) => product.ca
 export default function Storefront() {
   const {
     addToCart,
-    cartLoading,
     searchQuery,
     setSearchQuery,
     wishlistProductIds,
@@ -91,17 +90,15 @@ export default function Storefront() {
   }, [swiperInstance]);
 
   const handleAddToCart = (productId: string, productName: string) => {
-    void addToCart(productId)
-      .then(() => {
-        setCartFeedbackError(false);
-        setAddedMessage(`${productName} added to your cart`);
-      })
-      .catch((error: unknown) => {
-        setCartFeedbackError(true);
-        setAddedMessage(
-          error instanceof Error ? error.message : "Unable to update your cart.",
-        );
-      });
+    setCartFeedbackError(false);
+    setAddedMessage(`${productName} added to your cart`);
+
+    void addToCart(productId).catch((error: unknown) => {
+      setCartFeedbackError(true);
+      setAddedMessage(
+        error instanceof Error ? error.message : "Unable to update your cart.",
+      );
+    });
   };
 
   async function handleWishlistToggle(productId: string, productName: string) {
@@ -308,7 +305,6 @@ export default function Storefront() {
                         type="button"
                         className={styles.addButton}
                         onClick={() => handleAddToCart(product.id, product.name)}
-                        disabled={cartLoading}
                       >
                         Add to bag
                         <i className="bi bi-arrow-up-right" aria-hidden="true" />

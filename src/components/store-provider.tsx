@@ -21,6 +21,17 @@ type CartRequest = {
   body: Record<string, string | number | boolean>;
 };
 
+type CartUpdater = (items: CartItem[]) => CartItem[];
+
+type PendingCartMutation = {
+  ownerKey: string;
+  updateItems: CartUpdater;
+  request: CartRequest;
+  sequence: number;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+};
+
 const cartStorageKey = "goodfinds-cart-v1";
 const cartMigrationIdKey = "goodfinds-cart-migration-id-v1";
 const maxCartQuantity = 999;
@@ -86,6 +97,15 @@ function readGuestCart() {
   }
 }
 
+function writeGuestCart(items: CartItem[]) {
+  window.localStorage.setItem(cartStorageKey, JSON.stringify(items));
+  if (items.length > 0) {
+    window.localStorage.setItem(cartMigrationIdKey, newCartMigrationId());
+  } else {
+    window.localStorage.removeItem(cartMigrationIdKey);
+  }
+}
+
 type StoreContextValue = {
   cartItems: CartItem[];
   cartCount: number;
@@ -138,11 +158,108 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const mutationSequenceRef = useRef(0);
   const cartQueueRef = useRef<Promise<void>>(Promise.resolve());
   const cartReadyRef = useRef(false);
+  const pendingCartMutationsRef = useRef<PendingCartMutation[]>([]);
   ownerKeyRef.current = ownerKey;
 
   const refreshCart = useCallback(() => {
     setCartReloadKey((current) => current + 1);
   }, []);
+
+  const persistCustomerCartRequest = useCallback(
+    (
+      request: CartRequest,
+      activeOwner: string,
+      sequence: number,
+    ): Promise<void> => {
+      const generation = generationRef.current;
+      const sendRequest = async () => {
+        if (
+          generationRef.current !== generation ||
+          ownerKeyRef.current !== activeOwner
+        ) {
+          return;
+        }
+
+        const response = await fetch("/api/account/cart", {
+          method: request.method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(request.body),
+          cache: "no-store",
+        });
+        const data = (await response.json().catch(() => ({}))) ?? {};
+        if (!response.ok) {
+          throw new Error(
+            typeof data.message === "string"
+              ? data.message
+              : "Unable to update your cart.",
+          );
+        }
+        if (!Array.isArray(data.items)) {
+          throw new Error("The cart service returned an invalid cart.");
+        }
+
+        if (
+          generationRef.current === generation &&
+          ownerKeyRef.current === activeOwner &&
+          sequence === mutationSequenceRef.current
+        ) {
+          const confirmedItems = normalizeCartItems(data.items);
+          cartItemsRef.current = confirmedItems;
+          setStoredCartItems(confirmedItems);
+        }
+      };
+
+      const operation = cartQueueRef.current.then(sendRequest).catch(async (error) => {
+        if (
+          generationRef.current === generation &&
+          ownerKeyRef.current === activeOwner &&
+          sequence === mutationSequenceRef.current
+        ) {
+          setCartError(
+            error instanceof Error ? error.message : "Unable to update your cart.",
+          );
+
+          try {
+            const response = await fetch("/api/account/cart", {
+              method: "GET",
+              cache: "no-store",
+            });
+            const data = (await response.json().catch(() => ({}))) ?? {};
+            if (
+              response.ok &&
+              Array.isArray(data.items) &&
+              generationRef.current === generation &&
+              ownerKeyRef.current === activeOwner &&
+              sequence === mutationSequenceRef.current
+            ) {
+              const confirmedItems = normalizeCartItems(data.items);
+              cartItemsRef.current = confirmedItems;
+              setStoredCartItems(confirmedItems);
+            }
+          } catch {
+            // Keep the optimistic cart visible and let the user retry later.
+          }
+        }
+        throw error;
+      });
+
+      const result = operation.then(() => {
+        if (
+          generationRef.current === generation &&
+          ownerKeyRef.current === activeOwner &&
+          sequence === mutationSequenceRef.current
+        ) {
+          setCartError("");
+        }
+      });
+      cartQueueRef.current = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (ownerKey === null) return;
@@ -153,6 +270,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       generationRef.current === generation &&
       ownerKeyRef.current === activeOwner;
 
+    const staleMutations = pendingCartMutationsRef.current.filter(
+      (mutation) => mutation.ownerKey !== activeOwner,
+    );
+    pendingCartMutationsRef.current = pendingCartMutationsRef.current.filter(
+      (mutation) => mutation.ownerKey === activeOwner,
+    );
+    for (const mutation of staleMutations) {
+      mutation.reject(new Error("Your sign-in changed before the cart update completed."));
+    }
+
     cartReadyRef.current = false;
     cartQueueRef.current = Promise.resolve();
     cartItemsRef.current = [];
@@ -162,15 +289,57 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setCartLoading(true);
     setCartError("");
 
+    const showCart = (items: CartItem[]) => {
+      const queued = pendingCartMutationsRef.current.filter(
+        (mutation) => mutation.ownerKey === activeOwner,
+      );
+      const optimisticItems = queued.reduce(
+        (currentItems, mutation) => mutation.updateItems(currentItems),
+        items,
+      );
+      cartItemsRef.current = optimisticItems;
+      cartOwnerRef.current = activeOwner;
+      setStoredCartItems(optimisticItems);
+      setCartOwner(activeOwner);
+    };
+
+    const finishCustomerCartLoad = (baseItems: CartItem[], error = "") => {
+      if (!isCurrent()) return;
+
+      const pending = pendingCartMutationsRef.current.filter(
+        (mutation) => mutation.ownerKey === activeOwner,
+      );
+      pendingCartMutationsRef.current = pendingCartMutationsRef.current.filter(
+        (mutation) => mutation.ownerKey !== activeOwner,
+      );
+      const optimisticItems = pending.reduce(
+        (currentItems, mutation) => mutation.updateItems(currentItems),
+        baseItems,
+      );
+
+      cartItemsRef.current = optimisticItems;
+      cartOwnerRef.current = activeOwner;
+      setStoredCartItems(optimisticItems);
+      setCartOwner(activeOwner);
+      setCartError(error);
+      cartReadyRef.current = true;
+      setCartLoading(false);
+
+      for (const mutation of pending) {
+        void persistCustomerCartRequest(
+          mutation.request,
+          activeOwner,
+          mutation.sequence,
+        ).then(mutation.resolve, mutation.reject);
+      }
+    };
+
     async function loadCart() {
       if (activeOwner === "guest") {
         const guestCart = readGuestCart();
         if (!isCurrent()) return;
 
-        cartItemsRef.current = guestCart.items;
-        cartOwnerRef.current = activeOwner;
-        setStoredCartItems(guestCart.items);
-        setCartOwner(activeOwner);
+        showCart(guestCart.items);
         setCartError(guestCart.error);
         cartReadyRef.current = true;
         setCartLoading(false);
@@ -179,10 +348,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       if (!customerId) {
         if (!isCurrent()) return;
-        cartOwnerRef.current = activeOwner;
-        setCartOwner(activeOwner);
-        setCartError("Your customer session could not be identified. Please sign in again.");
-        setCartLoading(false);
+        finishCustomerCartLoad(
+          [],
+          "Your customer session could not be identified. Please sign in again.",
+        );
         return;
       }
 
@@ -202,14 +371,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!isCurrent()) return;
 
         const serverItems = normalizeCartItems(data.items);
-        cartItemsRef.current = serverItems;
-        cartOwnerRef.current = activeOwner;
-        setStoredCartItems(serverItems);
-        setCartOwner(activeOwner);
-        cartReadyRef.current = true;
-
         const guestCart = readGuestCart();
+        showCart(
+          guestCart.items.length > 0
+            ? normalizeCartItems([...serverItems, ...guestCart.items])
+            : serverItems,
+        );
         let migrationError = guestCart.error;
+        let baseItems = serverItems;
         if (guestCart.items.length > 0 && !guestCart.error) {
           try {
             const migrationId =
@@ -241,9 +410,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             }
             if (!isCurrent()) return;
 
-            const mergedItems = normalizeCartItems(mergeData.items);
-            cartItemsRef.current = mergedItems;
-            setStoredCartItems(mergedItems);
+            baseItems = normalizeCartItems(mergeData.items);
             try {
               window.localStorage.removeItem(cartStorageKey);
               window.localStorage.removeItem(cartMigrationIdKey);
@@ -260,18 +427,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
 
         if (!isCurrent()) return;
-        setCartError(migrationError);
-        setCartLoading(false);
+        finishCustomerCartLoad(baseItems, migrationError);
       } catch (error) {
         if (!isCurrent()) return;
-        cartItemsRef.current = [];
-        cartOwnerRef.current = activeOwner;
-        setStoredCartItems([]);
-        setCartOwner(activeOwner);
-        setCartError(
+        finishCustomerCartLoad(
+          [],
           error instanceof Error ? error.message : "Unable to load your cart.",
         );
-        setCartLoading(false);
       }
     }
 
@@ -283,7 +445,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         cartReadyRef.current = false;
       }
     };
-  }, [ownerKey, customerId, cartReloadKey]);
+  }, [ownerKey, customerId, cartReloadKey, persistCustomerCartRequest]);
 
   const refreshWishlist = useCallback(async () => {
     setWishlistLoading(true);
@@ -399,33 +561,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const updateCart = useCallback(
     (
-      updateItems: (items: CartItem[]) => CartItem[],
+      updateItems: CartUpdater,
       request: CartRequest,
     ): Promise<void> => {
       const activeOwner = ownerKeyRef.current;
-      if (
-        activeOwner === null ||
-        !cartReadyRef.current ||
-        cartOwnerRef.current !== activeOwner
-      ) {
-        const message = "Your cart is still loading. Please try again in a moment.";
-        setCartError(message);
-        return Promise.reject(new Error(message));
-      }
 
-      const nextItems = updateItems(cartItemsRef.current);
-      cartItemsRef.current = nextItems;
-      setStoredCartItems(nextItems);
-      setCartError("");
-
-      if (activeOwner === "guest") {
+      if (activeOwner === null || activeOwner === "guest") {
         try {
-          window.localStorage.setItem(cartStorageKey, JSON.stringify(nextItems));
-          if (nextItems.length > 0) {
-            window.localStorage.setItem(cartMigrationIdKey, newCartMigrationId());
-          } else {
-            window.localStorage.removeItem(cartMigrationIdKey);
-          }
+          const guestItems =
+            activeOwner === "guest" &&
+            cartReadyRef.current &&
+            cartOwnerRef.current === "guest"
+              ? cartItemsRef.current
+              : readGuestCart().items;
+          const nextItems = updateItems(guestItems);
+          writeGuestCart(nextItems);
+          cartItemsRef.current = nextItems;
+          cartOwnerRef.current = "guest";
+          setStoredCartItems(nextItems);
+          setCartOwner("guest");
+          setCartError("");
           return Promise.resolve();
         } catch {
           const message = "Your cart changed, but this browser could not save it.";
@@ -434,95 +589,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      const generation = generationRef.current;
       const sequence = ++mutationSequenceRef.current;
-      const sendRequest = async () => {
-        if (
-          generationRef.current !== generation ||
-          ownerKeyRef.current !== activeOwner
-        ) {
-          return;
-        }
+      const shouldQueue =
+        !cartReadyRef.current || cartOwnerRef.current !== activeOwner;
+      const currentItems =
+        cartOwnerRef.current === activeOwner ? cartItemsRef.current : [];
+      const nextItems = updateItems(currentItems);
+      cartItemsRef.current = nextItems;
+      cartOwnerRef.current = activeOwner;
+      setStoredCartItems(nextItems);
+      setCartOwner(activeOwner);
+      setCartError("");
 
-        const response = await fetch("/api/account/cart", {
-          method: request.method,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(request.body),
-          cache: "no-store",
+      if (shouldQueue) {
+        return new Promise<void>((resolve, reject) => {
+          pendingCartMutationsRef.current.push({
+            ownerKey: activeOwner,
+            updateItems,
+            request,
+            sequence,
+            resolve,
+            reject,
+          });
         });
-        const data = (await response.json().catch(() => ({}))) ?? {};
-        if (!response.ok) {
-          throw new Error(
-            typeof data.message === "string"
-              ? data.message
-              : "Unable to update your cart.",
-          );
-        }
-        if (!Array.isArray(data.items)) {
-          throw new Error("The cart service returned an invalid cart.");
-        }
+      }
 
-        if (
-          generationRef.current === generation &&
-          ownerKeyRef.current === activeOwner &&
-          sequence === mutationSequenceRef.current
-        ) {
-          const confirmedItems = normalizeCartItems(data.items);
-          cartItemsRef.current = confirmedItems;
-          setStoredCartItems(confirmedItems);
-        }
-      };
-
-      const operation = cartQueueRef.current.then(sendRequest).catch(async (error) => {
-        if (
-          generationRef.current === generation &&
-          ownerKeyRef.current === activeOwner &&
-          sequence === mutationSequenceRef.current
-        ) {
-          setCartError(
-            error instanceof Error ? error.message : "Unable to update your cart.",
-          );
-
-          try {
-            const response = await fetch("/api/account/cart", {
-              method: "GET",
-              cache: "no-store",
-            });
-            const data = (await response.json().catch(() => ({}))) ?? {};
-            if (
-              response.ok &&
-              Array.isArray(data.items) &&
-              generationRef.current === generation &&
-              ownerKeyRef.current === activeOwner &&
-              sequence === mutationSequenceRef.current
-            ) {
-              const confirmedItems = normalizeCartItems(data.items);
-              cartItemsRef.current = confirmedItems;
-              setStoredCartItems(confirmedItems);
-            }
-          } catch {
-            // Keep the optimistic cart visible and let the user retry later.
-          }
-        }
-        throw error;
-      });
-
-      const result = operation.then(() => {
-        if (
-          generationRef.current === generation &&
-          ownerKeyRef.current === activeOwner &&
-          sequence === mutationSequenceRef.current
-        ) {
-          setCartError("");
-        }
-      });
-      cartQueueRef.current = result.then(
-        () => undefined,
-        () => undefined,
-      );
-      return result;
+      return persistCustomerCartRequest(request, activeOwner, sequence);
     },
-    [],
+    [persistCustomerCartRequest],
   );
 
   const addToCart = useCallback(
@@ -530,9 +624,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!productIds.has(productId)) {
         return Promise.reject(new Error("That product is not in the catalogue."));
       }
-      const existingQuantity =
-        cartItemsRef.current.find((item) => item.productId === productId)
-          ?.quantity ?? 0;
+      const activeOwner = ownerKeyRef.current;
+      const existingQuantity = cartOwnerRef.current === activeOwner
+        ? cartItemsRef.current.find((item) => item.productId === productId)
+            ?.quantity ?? 0
+        : 0;
       if (existingQuantity >= maxCartQuantity) {
         const message = `A product can have at most ${maxCartQuantity} in your cart.`;
         setCartError(message);
@@ -607,9 +703,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [updateCart],
   );
 
-  const visibleCartItems = ownerKey !== null && ownerKey === cartOwner
-    ? storedCartItems
-    : [];
+  const visibleOwnerKey = ownerKey ?? "guest";
+  const visibleCartItems = visibleOwnerKey === cartOwner ? storedCartItems : [];
 
   const value = useMemo(
     () => ({
