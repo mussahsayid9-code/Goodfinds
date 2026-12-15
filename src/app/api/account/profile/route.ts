@@ -1,5 +1,5 @@
-import { getToken } from "next-auth/jwt";
 import type { NextRequest } from "next/server";
+import { getCustomerApiToken } from "@/lib/customer-auth";
 import { djangoApiUrl } from "@/lib/django-api";
 import {
   isSameOriginMutation,
@@ -7,15 +7,6 @@ import {
   readLimitedJsonBody,
   RequestBodyError,
 } from "@/lib/request-security";
-
-async function getDjangoToken(request: NextRequest) {
-  const token = await getToken({
-    req: request,
-    secret: process.env.AUTH_SECRET,
-  });
-
-  return typeof token?.djangoToken === "string" ? token.djangoToken : null;
-}
 
 async function forwardToDjango(
   request: NextRequest,
@@ -26,7 +17,7 @@ async function forwardToDjango(
   }
 
   try {
-    const djangoToken = await getDjangoToken(request);
+    const djangoToken = await getCustomerApiToken(request);
     if (!djangoToken) {
       return noStoreJson(
         {

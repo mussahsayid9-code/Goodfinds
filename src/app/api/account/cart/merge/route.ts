@@ -1,6 +1,6 @@
-import { getToken } from "next-auth/jwt";
 import type { NextRequest } from "next/server";
 import { products } from "@/data/products";
+import { getCustomerApiToken } from "@/lib/customer-auth";
 import { djangoApiUrl } from "@/lib/django-api";
 import {
   isSameOriginMutation,
@@ -18,12 +18,8 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const token = await getToken({
-      req: request,
-      secret: process.env.AUTH_SECRET,
-    });
-    const djangoToken = token?.djangoToken;
-    if (typeof djangoToken !== "string") {
+    const djangoToken = await getCustomerApiToken(request);
+    if (!djangoToken) {
       return noStoreJson(
         { message: "Sign in with your customer account to use your cart." },
         401,

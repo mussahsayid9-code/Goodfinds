@@ -1,6 +1,6 @@
-import { getToken } from "next-auth/jwt";
 import type { NextRequest } from "next/server";
 import { products } from "@/data/products";
+import { getCustomerApiToken } from "@/lib/customer-auth";
 import { djangoApiUrl } from "@/lib/django-api";
 import {
   isSameOriginMutation,
@@ -13,15 +13,6 @@ type CartMethod = "GET" | "POST" | "PATCH" | "DELETE";
 const productIds = new Set(products.map((product) => product.id));
 const maxQuantity = 999;
 
-async function getDjangoToken(request: NextRequest) {
-  const token = await getToken({
-    req: request,
-    secret: process.env.AUTH_SECRET,
-  });
-
-  return typeof token?.djangoToken === "string" ? token.djangoToken : null;
-}
-
 function validProductId(value: unknown): value is string {
   return typeof value === "string" && productIds.has(value);
 }
@@ -32,7 +23,7 @@ async function forwardToDjango(request: NextRequest, method: CartMethod) {
   }
 
   try {
-    const djangoToken = await getDjangoToken(request);
+    const djangoToken = await getCustomerApiToken(request);
     if (!djangoToken) {
       return noStoreJson(
         { message: "Sign in with your customer account to use your cart." },
