@@ -8,6 +8,7 @@ import GoogleAuthButton from "@/components/google-auth-button";
 import styles from "./login.module.css";
 
 export default function LoginPage() {
+  const [email, setEmail] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -66,6 +67,8 @@ export default function LoginPage() {
                 autoComplete="email"
                 placeholder="you@example.com"
                 required
+                value={email}
+                onChange={(event) => setEmail(event.target.value.toLowerCase())}
               />
             </div>
 

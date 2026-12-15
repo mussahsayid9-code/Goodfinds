@@ -9,6 +9,7 @@ import styles from "./login.module.css";
 
 export default function SignupPage() {
   const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -106,6 +107,8 @@ export default function SignupPage() {
                 autoComplete="email"
                 placeholder="you@example.com"
                 required
+                value={email}
+                onChange={(event) => setEmail(event.target.value.toLowerCase())}
               />
             </div>
 
